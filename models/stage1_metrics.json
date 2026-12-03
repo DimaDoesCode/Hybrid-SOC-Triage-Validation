@@ -1,0 +1,7 @@
+{
+  "roc_auc": 0.9998,
+  "pr_auc": 0.9985,
+  "brier_score": 0.0035,
+  "train_size": 1596063,
+  "test_size": 684027
+}

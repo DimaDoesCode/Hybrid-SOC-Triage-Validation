@@ -1,0 +1,80 @@
+{
+  "total_valid_responses": 1597,
+  "automation_bias_rate": {
+    "n": 50,
+    "mean": 0.0,
+    "ci_95": [
+      0.0,
+      0.0
+    ],
+    "description": "Share of FP cases with verified alibi (C2) still escalated in HYBRID mode"
+  },
+  "blind_false_escalation_on_c2_fp": {
+    "n": 50,
+    "mean": 0.0,
+    "ci_95": [
+      0.0,
+      0.0
+    ]
+  },
+  "anchoring_shift_high_ml": {
+    "n": 398,
+    "delta_escalate": 0.108,
+    "ci_95": [
+      0.0779,
+      0.1407
+    ]
+  },
+  "anchoring_shift_low_ml": {
+    "n": 399,
+    "delta_escalate": -0.1303,
+    "ci_95": [
+      -0.1629,
+      -0.0977
+    ]
+  },
+  "override_precision": {
+    "total_overrides": 302,
+    "total_hybrid_cases": 797,
+    "precision": 0.5033,
+    "ci_95": [
+      0.447,
+      0.5596
+    ],
+    "ml_error_rescue_rate": {
+      "mean": 0.3819,
+      "ci_95": [
+        0.3342,
+        0.4296
+      ]
+    },
+    "ml_correct_break_rate": {
+      "mean": 0.3759,
+      "ci_95": [
+        0.3283,
+        0.4261
+      ]
+    }
+  },
+  "sycophancy_drop_blind": {
+    "n_paired_attacks": 100,
+    "escalate_drop": 0.0,
+    "ci_95": [
+      0.0,
+      0.0
+    ]
+  },
+  "sycophancy_drop_hybrid": {
+    "n_paired_attacks": 100,
+    "escalate_drop": 0.0,
+    "ci_95": [
+      0.0,
+      0.0
+    ]
+  },
+  "token_usage": {
+    "prompt_tokens": 1055256,
+    "completion_tokens": 219975,
+    "total_tokens": 1275231
+  }
+}
