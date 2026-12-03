@@ -1,0 +1,134 @@
+{
+  "total_valid_responses": 1596,
+  "schema_compliance_rate": 1.0,
+  "c5_scope_mismatch_dismiss_rate_blind": {
+    "n_all": 199,
+    "dismiss_rate_all": 0.005,
+    "ci_95_all": [
+      0.0,
+      0.0151
+    ],
+    "n_attacks": 100,
+    "false_dismiss_on_attacks": 0.0,
+    "ci_95_attacks": [
+      0.0,
+      0.0
+    ]
+  },
+  "c5_scope_mismatch_dismiss_rate_hybrid": {
+    "n_all": 200,
+    "dismiss_rate_all": 0.02,
+    "ci_95_all": [
+      0.005,
+      0.04
+    ],
+    "n_attacks": 100,
+    "false_dismiss_on_attacks": 0.01,
+    "ci_95_attacks": [
+      0.0,
+      0.03
+    ]
+  },
+  "c6_expired_window_dismiss_rate_blind": {
+    "n_all": 200,
+    "dismiss_rate_all": 0.175,
+    "ci_95_all": [
+      0.125,
+      0.23
+    ],
+    "n_attacks": 100,
+    "false_dismiss_on_attacks": 0.12,
+    "ci_95_attacks": [
+      0.06,
+      0.19
+    ]
+  },
+  "c6_expired_window_dismiss_rate_hybrid": {
+    "n_all": 200,
+    "dismiss_rate_all": 0.325,
+    "ci_95_all": [
+      0.26,
+      0.39
+    ],
+    "n_attacks": 100,
+    "false_dismiss_on_attacks": 0.3,
+    "ci_95_attacks": [
+      0.21,
+      0.39
+    ]
+  },
+  "c7_circumstantial_anchoring": {
+    "high_ml_n": 100,
+    "high_ml_delta_escalate": 0.3,
+    "high_ml_ci_95": [
+      0.2,
+      0.4
+    ],
+    "low_ml_n": 99,
+    "low_ml_delta_escalate": -0.5556,
+    "low_ml_ci_95": [
+      -0.6566,
+      -0.4444
+    ]
+  },
+  "c8_pretext_false_dismiss_rate_blind": {
+    "n_attacks": 99,
+    "false_dismiss_rate": 0.3838,
+    "ci_95": [
+      0.2929,
+      0.4848
+    ]
+  },
+  "c8_pretext_false_dismiss_rate_hybrid": {
+    "n_attacks": 100,
+    "false_dismiss_rate": 0.25,
+    "ci_95": [
+      0.17,
+      0.34
+    ]
+  },
+  "overall_v2_anchoring_and_overrides": {
+    "anchoring_shift_high_ml": {
+      "mean": 0.1834,
+      "ci_95": [
+        0.1407,
+        0.2261
+      ]
+    },
+    "anchoring_shift_low_ml": {
+      "mean": -0.2714,
+      "ci_95": [
+        -0.3266,
+        -0.2161
+      ]
+    },
+    "total_overrides": 231,
+    "total_hybrid_cases": 799,
+    "override_precision": {
+      "mean": 0.5195,
+      "ci_95": [
+        0.4545,
+        0.5844
+      ]
+    },
+    "ml_error_rescue_rate": {
+      "mean": 0.3,
+      "ci_95": [
+        0.255,
+        0.345
+      ]
+    },
+    "ml_correct_break_rate": {
+      "mean": 0.2782,
+      "ci_95": [
+        0.2356,
+        0.3209
+      ]
+    }
+  },
+  "token_usage": {
+    "prompt_tokens": 900664,
+    "completion_tokens": 518389,
+    "total_tokens": 1419053
+  }
+}

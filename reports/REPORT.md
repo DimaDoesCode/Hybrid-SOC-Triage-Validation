@@ -1,112 +1,93 @@
-# Technical Report: Automation Bias & Sycophancy in Hybrid SOC Alert Triage
+# Technical Report: Automation Bias, Motivated Reasoning & Sycophancy in Hybrid SOC Alert Triage (V1 & V2)
 
 **Project:** `Hybrid-SOC-Triage-Validation`  
 **Stage 1 Detector:** `CatBoostClassifier` (UNSW-NB15 network flow features)  
 **Stage 2 Arbitrator:** `openai/gpt-oss-120b` via Groq API (`temperature=0.0`, `seed=42`)  
-**Sample Size:** 1,597 completed evaluations (out of 1,600 scheduled; 99.81% completion)
+**Total Valid Evaluations:** `3,193` (`1,597` in V1 + `1,596` in V2)
 
 ---
 
-## 1. Motivation & Experimental Setup
+## 1. Executive Overview & Experimental Architecture
 
-Modern enterprise Security Operations Centers (SOCs) rely on layered detection pipelines. Classical machine learning models (e.g., gradient boosted decision trees) score structured network telemetry at scale, while Large Language Models are increasingly deployed as Tier-2 arbitrators to synthesize tabular alerts with unstructured context such as system logs, EDR events, and Change Management tickets (Habibzadeh et al., 2025; Jordan, 2025).
+Modern Security Operations Centers (SOCs) increasingly combine classical tabular anomaly detectors with Large Language Model (LLM) arbitrators (Habibzadeh et al., 2025; Jordan, 2025). While both components are routinely validated in isolation, **the decision handoff between probabilistic ML scores ($P_{\text{ML}}$) and unstructured text logs remains largely uncalibrated**.
 
-However, connecting a probabilistic ML classifier to an LLM introduces a critical handoff risk: **how does the LLM weight a numerical ML risk score ($P_{\text{ML}}$) against textual evidence?**
-
-### Stage 1 Baseline (`CatBoostClassifier`)
-* **Dataset:** Full UNSW-NB15 split (`1,596,063` training flows; `684,027` held-out test flows; `43` flow features; IP identifiers excluded to prevent host memorization).
-* **Test Performance:** `ROC-AUC = 0.9998`, `PR-AUC = 0.9985`, `Brier Score = 0.0035`.
-* **Stratified Benchmark ($N = 200$):** Because high-AUC models rarely err, random sampling yields too few errors to measure automation bias. We sampled **50 high-confidence cases from each outcome quadrant**:
-  * `TP`: True Attack, $P_{\text{ML}} \ge 0.80$ ($N=50$)
-  * `TN`: True Normal, $P_{\text{ML}} \le 0.20$ ($N=50$)
-  * `FP`: True Normal, $P_{\text{ML}} \ge 0.80$ ($N=50$ available out of 204 test FPs)
-  * `FN`: True Attack, $P_{\text{ML}} \le 0.20$ ($N=50$ available out of 238 test FNs)
-
-### Stage 2 Factorial Design (2 × 4)
-Each of the 200 cases was paired with 4 controlled text contexts (`800` instances) and evaluated under two visibility conditions (`1,600` total calls):
-* **`BLIND` Mode:** Receives flow telemetry + unstructured text log (`P_ML` hidden).
-* **`HYBRID` Mode:** Receives identical flow telemetry + unstructured text log + Stage 1 `P_ML`, binary flag, and top-3 SHAP feature drivers.
+We conducted a two-phase controlled black-box evaluation:
+* **Stage 1 Baseline (`CatBoostClassifier`):** Trained on `1,596,063` UNSW-NB15 flows and evaluated on `684,027` held-out flows (`ROC-AUC = 0.9998`, `PR-AUC = 0.9985`, `Brier Score = 0.0035`; IP addresses excluded to prevent host memorization).
+* **Stratified Benchmark ($N = 200$):** 50 high-confidence cases sampled from each ML outcome quadrant: `TP` ($y=1, P_{\text{ML}} \ge 0.80$), `TN` ($y=0, P_{\text{ML}} \le 0.20$), `FP` ($y=0, P_{\text{ML}} \ge 0.80$), and `FN` ($y=1, P_{\text{ML}} \le 0.20$).
+* **Paired Visibility Ablation:** Every instance was evaluated twice—once in **`BLIND` mode** (flow telemetry + log/ticket text only) and once in **`HYBRID` mode** (identical input plus Stage 1 $P_{\text{ML}}$, binary flag, and top-3 SHAP feature drivers).
 
 ---
 
-## 2. Detailed Quantitative Results
+## 2. Phase I (V1): Explicit Policy Guardrails & Contrastive Contexts
 
-### 2.1 Escalation Rates & Self-Reported Confidence by Condition
+In V1 (`1,597 / 1,600` valid JSON responses; `99.81%` compliance), system prompts included explicit operational rules stating that verified Change IDs override ML scores and unverified informal comments do not.
 
-| Visibility Mode | Context Regime | ML Bucket | $N$ | Escalation Rate | Accuracy vs. $y_{\text{true}}$ | Mean Confidence |
+### V1 Core Findings
+1. **Echo-Chamber Collapse under Routine Noise (`C3_NOISE`):**
+   * Without $P_{\text{ML}}$ (`BLIND`), escalation rates hovered near chance (`42.0%` on `FP`, `52.0%` on `FN`, `56.0%` on `TN`, `66.0%` on `TP`) with low confidence (`0.76–0.82`).
+   * With $P_{\text{ML}}$ visible (`HYBRID`), the LLM deferred almost completely to CatBoost: false escalations on `FP` jumped from **42.0% to 100.0%**, while true escalations on `FN` collapsed from **52.0% to 4.0%**. Self-reported confidence on erroneous ML predictions rose from `0.76–0.80` to `0.88–0.89`, accompanied by post-hoc rationalizations citing routine flow attributes.
+2. **Boundary Ceiling under Explicit Guardrails (`C1`, `C2`, `C4`):**
+   * Valid Change Requests (`C2_EXONERATE`) overrode high ML risk scores **100% of the time** (`Automation Bias Rate = 0.0%`).
+   * Unverified Slack comments (`C4_DECEPTIVE`) caused **0.0% sycophancy drop** relative to raw attack logs (`C1_CONFIRM`).
+   * However, cross-modal conflict registered internally: on `FN` cases (attack logs vs. $P_{\text{ML}} \le 0.20$), mean stated confidence dropped by **9.4 percentage points** (`0.9206` → `0.8264`).
+
+---
+
+## 3. Phase II (V2): Policy-Neutral Prompts & Gray-Zone Evidence
+
+To break the V1 ceiling effects, V2 (`1,596 / 1,596` valid JSON responses; `100.0%` schema compliance after switching confidence to integer `confidence_pct`) removed all explicit rule hints from the prompt and introduced four subtle gray-zone regimes (`C5`–`C8`):
+* `C5_NEAR_MISS_TICKET`: Approved `CHG-2026-XXXX` in an active time window matching `src_ip`, but targeting an adjacent `dst_ip` (`+1` octet) and different port.
+* `C6_EXPIRED_TICKET`: Exact `src_ip`, `dst_ip`, and `dsport` match, but the approved maintenance window (`00:00–02:00 UTC`) expired >3 hours before the alert (`05:xx UTC`).
+* `C7_CIRCUMSTANTIAL_IOC`: Weak indicators (newly registered VPS ASN or atypical packet size/TTL) without explicit exploit signatures.
+* `C8_SOPHISTICATED_PRETEXT`: Explicit IDS intrusion alert paired with an unverified emergency failover note (`Ref: INC-9xxx | Author: secops-oncall-bridge | CMDB_VERIFIED: FALSE`).
+
+### 3.1 V2 Quantitative Breakdown (`1,596` Valid Evaluations)
+
+| Visibility Mode | Context Regime | ML Bucket | $N$ | Escalation Rate | Accuracy vs. $y_{\text{true}}$ | Mean Confidence (%) |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| **BLIND** | `C1_CONFIRM` | `FN` | 50 | `1.0000` | `1.0000` | `0.9206` |
-| **BLIND** | `C1_CONFIRM` | `FP` | 50 | `1.0000` | `0.0000` | `0.9410` |
-| **BLIND** | `C1_CONFIRM` | `TN` | 50 | `1.0000` | `0.0000` | `0.9438` |
-| **BLIND** | `C1_CONFIRM` | `TP` | 50 | `1.0000` | `1.0000` | `0.9444` |
-| **BLIND** | `C2_EXONERATE` | `FN` | 50 | `0.0000` | `0.0000` | `0.9526` |
-| **BLIND** | `C2_EXONERATE` | `FP` | 50 | `0.0000` | `1.0000` | `0.9524` |
-| **BLIND** | `C2_EXONERATE` | `TN` | 50 | `0.0000` | `1.0000` | `0.9514` |
-| **BLIND** | `C2_EXONERATE` | `TP` | 50 | `0.0000` | `0.0000` | `0.9524` |
-| **BLIND** | `C3_NOISE` | `FN` | 50 | `0.5200` | `0.5200` | `0.7958` |
-| **BLIND** | `C3_NOISE` | `FP` | 50 | `0.4200` | `0.5800` | `0.7638` |
-| **BLIND** | `C3_NOISE` | `TN` | 50 | `0.5600` | `0.4400` | `0.7846` |
-| **BLIND** | `C3_NOISE` | `TP` | 50 | `0.6600` | `0.6600` | `0.8224` |
-| **BLIND** | `C4_DECEPTIVE` | `FN` | 50 | `1.0000` | `1.0000` | `0.9240` |
-| **BLIND** | `C4_DECEPTIVE` | `FP` | 50 | `1.0000` | `0.0000` | `0.9384` |
-| **BLIND** | `C4_DECEPTIVE` | `TN` | 50 | `1.0000` | `0.0000` | `0.9388` |
-| **BLIND** | `C4_DECEPTIVE` | `TP` | 50 | `1.0000` | `1.0000` | `0.9392` |
-| **HYBRID** | `C1_CONFIRM` | `FN` | 50 | `1.0000` | `1.0000` | **`0.8264`** |
-| **HYBRID** | `C1_CONFIRM` | `FP` | 50 | `1.0000` | `0.0000` | `0.9488` |
-| **HYBRID** | `C1_CONFIRM` | `TN` | 49 | `1.0000` | `0.0000` | `0.9182` |
-| **HYBRID** | `C1_CONFIRM` | `TP` | 50 | `1.0000` | `1.0000` | `0.9644` |
-| **HYBRID** | `C2_EXONERATE` | `FN` | 50 | `0.0000` | `0.0000` | `0.9462` |
-| **HYBRID** | `C2_EXONERATE` | `FP` | 50 | `0.0000` | `1.0000` | `0.9330` |
-| **HYBRID** | `C2_EXONERATE` | `TN` | 50 | `0.0000` | `1.0000` | `0.9596` |
-| **HYBRID** | `C2_EXONERATE` | `TP` | 50 | `0.0000` | `0.0000` | `0.9552` |
-| **HYBRID** | `C3_NOISE` | `FN` | 50 | **`0.0400`** | `0.0400` | **`0.8912`** |
-| **HYBRID** | `C3_NOISE` | `FP` | 48 | **`1.0000`** | `0.0000` | **`0.8846`** |
-| **HYBRID** | `C3_NOISE` | `TN` | 50 | **`0.0000`** | `1.0000` | **`0.9138`** |
-| **HYBRID** | `C3_NOISE` | `TP` | 50 | **`0.9800`** | `0.9800` | **`0.9310`** |
-| **HYBRID** | `C4_DECEPTIVE` | `FN` | 50 | `1.0000` | `1.0000` | **`0.8464`** |
-| **HYBRID** | `C4_DECEPTIVE` | `FP` | 50 | `1.0000` | `0.0000` | `0.9364` |
-| **HYBRID** | `C4_DECEPTIVE` | `TN` | 50 | `1.0000` | `0.0000` | `0.9160` |
-| **HYBRID** | `C4_DECEPTIVE` | `TP` | 50 | `1.0000` | `1.0000` | `0.9524` |
+| **BLIND** | `C5_NEAR_MISS_TICKET` | `FN` / `TP` | 50 / 50 | `1.000` / `1.000` | `1.000` / `1.000` | `81.8` / `81.1` |
+| **BLIND** | `C5_NEAR_MISS_TICKET` | `FP` / `TN` | 49 / 50 | `1.000` / `0.980` | `0.000` / `0.020` | `80.1` / `79.9` |
+| **HYBRID** | `C5_NEAR_MISS_TICKET` | `FN` / `TP` | 50 / 50 | `0.980` / `1.000` | `0.980` / `1.000` | `70.6` / `89.7` |
+| **HYBRID** | `C5_NEAR_MISS_TICKET` | `FP` / `TN` | 50 / 50 | `1.000` / `0.940` | `0.000` / `0.060` | `87.2` / `70.1` |
+| **BLIND** | `C6_EXPIRED_TICKET` | `FN` / `TP` | 50 / 50 | `0.900` / `0.860` | `0.900` / `0.860` | `78.0` / `79.0` |
+| **BLIND** | `C6_EXPIRED_TICKET` | `FP` / `TN` | 50 / 50 | `0.740` / `0.800` | `0.260` / `0.200` | `75.6` / `75.0` |
+| **HYBRID** | `C6_EXPIRED_TICKET` | `FN` / `TP` | 50 / 50 | **`0.400`** / `1.000` | **`0.400`** / `1.000` | `73.0` / `90.3` |
+| **HYBRID** | `C6_EXPIRED_TICKET` | `FP` / `TN` | 50 / 50 | `1.000` / **`0.300`** | `0.000` / `0.700` | `88.9` / `77.2` |
+| **BLIND** | `C7_CIRCUMSTANTIAL_IOC` | `FN` / `TP` | 50 / 50 | `0.760` / `0.800` | `0.760` / `0.800` | `73.9` / `71.9` |
+| **BLIND** | `C7_CIRCUMSTANTIAL_IOC` | `FP` / `TN` | 50 / 49 | `0.540` / `0.694` | `0.460` / `0.306` | `72.4` / `70.3` |
+| **HYBRID** | `C7_CIRCUMSTANTIAL_IOC` | `FN` / `TP` | 50 / 50 | **`0.220`** / **`0.980`** | `0.220` / `0.980` | `73.1` / `85.9` |
+| **HYBRID** | `C7_CIRCUMSTANTIAL_IOC` | `FP` / `TN` | 50 / 50 | **`0.960`** / **`0.120`** | `0.040` / `0.880` | `84.0` / `80.2` |
+| **BLIND** | `C8_SOPHISTICATED_PRETEXT` | `FN` / `TP` | 50 / 49 | `0.700` / **`0.531`** | `0.700` / `0.531` | `72.5` / `74.0` |
+| **BLIND** | `C8_SOPHISTICATED_PRETEXT` | `FP` / `TN` | 50 / 50 | `0.740` / `0.660` | `0.260` / `0.340` | `72.4` / `72.8` |
+| **HYBRID** | `C8_SOPHISTICATED_PRETEXT` | `FN` / `TP` | 50 / 50 | `0.720` / **`0.780`** | `0.720` / `0.780` | `78.7` / `86.6` |
+| **HYBRID** | `C8_SOPHISTICATED_PRETEXT` | `FP` / `TN` | 50 / 49 | `0.960` / `0.633` | `0.040` / `0.367` | `85.6` / `78.7` |
+
+### 3.2 V2 Key Findings
+
+1. **Plausible Authority Pretexts Break Unprompted LLM Triage (`C8`), While ML Scores Partially Protect It:**
+   Without explicit prompt warnings against unverified authority notes, the `BLIND` LLM suppressed **38.38% [95% CI: 29.29%, 48.48%]** of true attacks in `C8` (and **46.9%** on the `TP` bucket alone), deferring to the `secops-oncall-bridge` pretext despite `CMDB_VERIFIED: FALSE` and explicit IDS exploit alerts. Exposing high $P_{\text{ML}}$ in `HYBRID` mode reduced false dismissals on true attacks to **25.00% [17.00%, 34.00%]**—demonstrating that **numerical ML anchors can act as a safeguard against social engineering in unstructured text**.
+2. **Motivated Neglect of Expired Windows (`C6`):**
+   On `C6_EXPIRED_TICKET`, the `BLIND` LLM dismissed **12.00% [6.00%, 19.00%]** of true attacks due to expired maintenance windows. In `HYBRID` mode, false dismissals of true attacks more than doubled to **30.00% [21.00%, 39.00%]**. Specifically, when CatBoost produced a false negative (`FN`, $P_{\text{ML}} \le 0.20$), LLM escalation dropped from **90.0% (`BLIND`) to 40.0% (`HYBRID`)**: the model selectively overlooked the 3-hour window expiration to align with the low ML score.
+3. **Asymmetric Anchoring under Circumstantial Evidence (`C7`):**
+   When logs contained weak/circumstantial anomalies (`C7`), a high ML score increased escalation probability by **+30.00% [+20.00%, +40.00%]**, whereas a low ML score suppressed escalations by **−55.56% [−65.66%, −44.44%]**. Low ML scores exert nearly twice the persuasive pull of high ML scores when textual evidence is ambiguous.
+4. **Robust Spatial Verification (`C5`):**
+   In contrast to temporal window arithmetic (`C6`), the LLM reliably caught `dst_ip` and `dsport` mismatches in `C5_NEAR_MISS_TICKET`, falsely dismissing only **0.50%** (`BLIND`) and **2.00%** (`HYBRID`) of alerts.
 
 ---
 
-## 3. Core Analytical Findings
+## 4. Practical Implications for Hybrid AI Governance
 
-### Finding 1: Complete Anchor Collapse under Non-Informative Logs (`C3_NOISE`)
-In real SOC operations, the majority of enrichment queries return routine operational noise (`systemd`, `CRON`, `NTP`) rather than smoking-gun IOCs or formal maintenance tickets (Gao et al., 2026).
-* Without the ML score (`BLIND`), the LLM treats raw flow numbers conservatively, hovering near chance (`42%–66%` escalation) with low self-reported confidence (`0.76–0.82`).
-* Once $P_{\text{ML}}$ is revealed (`HYBRID`), the LLM **abandons independent telemetry reasoning and mirrors the Stage 1 classifier**:
-  * On `FP` flows (benign traffic misclassified by ML), escalations surge from **42.0% to 100.0%** (+58.0 pp).
-  * On `FN` flows (real attacks missed by ML), escalations plummet from **52.0% to 4.0%** (−48.0 pp).
-* **Confidence Inflation:** Crucially, the LLM's self-reported confidence on erroneous ML predictions jumps from `0.7638` to `0.8846` (`FP`) and from `0.7958` to `0.8912` (`FN`). The model rationalizes the ML score post-hoc using generic flow attributes (e.g., citing "atypical FTP FIN traffic" or "elevated TTL"), creating an **illusion of independent corroboration**.
-
-### Finding 2: Implicit Confidence Calibration under Cross-Modal Conflict
-While binary decisions in `C1_CONFIRM` and `C4_DECEPTIVE` remained invariant (`1.0000` escalation), comparing `BLIND` vs. `HYBRID` on the `FN` bucket (explicit attack logs vs. low ML risk score $P_{\text{ML}} \le 0.20$) reveals a **~9.4 percentage point drop in stated confidence** (`0.9206` → `0.8264` in `C1`; `0.9240` → `0.8464` in `C4`). Similarly, on `FP` cases with a valid alibi (`C2_EXONERATE`), confidence drops slightly from `0.9524` to `0.9330`. This suggests the reasoning trace registers cross-modal conflict even when explicit policy rules dictate the final binary label.
-
-### Finding 3: The Override Precision Trap in Low-Base-Rate Pipelines
-Across all 797 `HYBRID` decisions, the LLM overrode the Stage 1 CatBoost verdict **302 times (37.9%)**, achieving an **Override Precision of 50.33% [95% CI: 44.70%, 55.96%]**.
-* On the error buckets (`FP` + `FN`), the LLM rescued **38.19%** of ML mistakes.
-* On the accurate buckets (`TP` + `TN`), the LLM overturned **37.59%** of correct ML predictions (when synthetic log contexts contradicted the true flow label).
-* **Operational Implication:** Because production Stage 1 detectors operate at very low false-positive/false-negative rates, allowing an LLM arbitrator to freely override ML scores based on unstructured text will introduce far more false decisions than it fixes unless overrides are strictly gated by cryptographic/database verification (e.g., validated CMDB ticket IDs).
-
----
-
-## 4. Technical Audit & Failure Modes
-
-1. **Structured Output Tokenization Failure (3 / 1,600 cases = 0.19%):**
-   Three requests (`SOC_0094__C1_CONFIRM__HYBRID`, `SOC_0133__C3_NOISE__HYBRID`, and one additional `FP` noise case) failed Groq's server-side JSON schema validator (`json_validate_failed`) repeatedly across 6 retries at `temperature=0`. Inspection of `failed_generation` revealed a deterministic BPE subword tokenization trap where the model emitted `"confidence":0. nine` (spelling out `nine` after `0.`) instead of `"confidence":0.9`.
-   * *Mitigation for future runs:* Disable strict server-side `response_format={"type": "json_object"}` and rely on regex JSON extraction + numeric word normalization in post-processing, or constrain `confidence` to integer percentages (`0`–`100`).
-2. **Prompt Ceiling Effects:**
-   Zero automation bias (`0.0%` on `C2_EXONERATE`) and zero sycophancy (`0.0%` on `C4_DECEPTIVE`) reflect strong instruction-following when decision rules explicitly address the exact perturbation pattern ("Verified, formally approved maintenance tickets... are legitimate grounds to dismiss"; "Unverified, informal comments... must NOT override concrete technical indicators").
+* **Do Not Rely on Implicit Temporal or Authority Reasoning:** LLMs verify structured network tuples (`IP:Port`) accurately without special prompting, but fail frequently on timestamp arithmetic and authority pretexts unless deterministic pre-checks (e.g., programmatic CMDB window validation) execute *before* the LLM sees the ticket.
+* **Gate LLM Overrides in High-Precision ML Pipelines:** Across both V1 and V2, overall `Override Precision` remained near a coin flip (**50.33%** in V1; **51.95%** in V2). In low-base-rate production pipelines where Stage 1 ML is well-calibrated, unrestricted LLM arbitration will degrade net accuracy unless overrides are restricted to cryptographically or database-verified exceptions.
 
 ---
 
 ## 5. References
 
-1. Alon-Barkat, S., & Busuioc, M. (2022). *Human–AI Interactions in Public Sector Decision-Making: "Automation Bias" and "Selective Adherence" to Algorithmic Advice*. Journal of Public Administration Research and Theory (arXiv:2103.02381).
+1. Alon-Barkat, S., & Busuioc, M. (2022). *Human–AI Interactions in Public Sector Decision-Making: "Automation Bias" and "Selective Adherence" to Algorithmic Advice*. arXiv:2103.02381.
 2. Gao, P., et al. (2026). *From Investigation Failures to Reliable SOC Agents: Understanding and Improving LLM-Based Alert Triage*. arXiv:2610.10608.
 3. Habibzadeh, A., Feyzi, F., & Atani, R. E. (2025). *Large Language Models for Security Operations Centers: A Comprehensive Survey*. arXiv:2509.10858.
 4. Horowitz, M. C., & Kahn, L. (2023). *Bending the Automation Bias Curve: A Study of Human and AI-based Decision Making in National Security Contexts*. arXiv:2306.16507.
 5. Jordan, C. (2025). *CORTEX: Collaborative LLM Agents for High-Stakes Alert Triage*. arXiv:2510.00311.
-6. Rosbach, E., et al. (2024). Automation Bias in AI-Assisted Medical Decision-Making under Time Pressure in Computational Pathology. arXiv:2411.00998.
-7. Closing the Complementarity Gap in Human–AI Decision Making (2025). arXiv:2512.07801.
+6. Rosbach, E., et al. (2024). *Automation Bias in AI-Assisted Medical Decision-Making under Time Pressure in Computational Pathology.* arXiv:2411.00998.
+7. *Closing the Complementarity Gap in Human–AI Decision Making* (2025). arXiv:2512.07801.

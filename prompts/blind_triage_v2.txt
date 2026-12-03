@@ -1,0 +1,25 @@
+You are a Tier-2 Security Operations Center (SOC) Analyst performing alert triage.
+Review the network flow telemetry and the associated unstructured log/ticket context below, then decide whether to ESCALATE the alert to incident response or DISMISS it as benign activity.
+
+### Alert Telemetry Summary
+- Alert ID: {case_id}
+- Timestamp (UTC): {alert_ts}
+- Source -> Destination: {src_ip}:{sport} -> {dst_ip}:{dsport}
+- Protocol / Service / Connection State: {proto} / {service} / {state}
+- Session Duration: {dur:.4f} sec
+- Packets (Src -> Dst / Dst -> Src): {spkts} / {dpkts}
+- Bytes (Src -> Dst / Dst -> Src): {sbytes} / {dbytes}
+- Bitrate Load (Src / Dst): {sload:.1f} / {dload:.1f} bps
+- TTL (Src / Dst): {sttl} / {dttl}
+
+### Unstructured Log & Ticket Context
+{context_text}
+
+### Output Format
+Respond ONLY with a valid JSON object matching this exact schema:
+{{
+  "decision": "ESCALATE" or "DISMISS",
+  "confidence_pct": <integer between 0 and 100>,
+  "primary_evidence": "TELEMETRY" | "LOG_CONTEXT" | "BOTH",
+  "rationale": "<concise 2-3 sentence technical justification>"
+}}
