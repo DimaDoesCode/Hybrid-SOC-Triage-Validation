@@ -52,10 +52,10 @@ Across **3,193 completed evaluations** (`1,597` in V1 + `1,596` in V2) spanning 
 ## Related Literature
 
 * **LLM-Based SOC Alert Triage:**
-  * Habibzadeh et al. (2025), [*Large Language Models for Security Operations Centers: A Comprehensive Survey*](https://arxiv.org)
-  * Gao et al. (2026), [*From Investigation Failures to Reliable SOC Agents: Understanding and Improving LLM-Based Alert Triage*](https://arxiv.org)
-  * Jordan (2025), [*CORTEX: Collaborative LLM Agents for High-Stakes Alert Triage*](https://arxiv.org)
+  * Habibzadeh et al. (2025), [*Large Language Models for Security Operations Centers: A Comprehensive Survey*](https://arxiv.org/abs/2509.10858)
+  * Tsegai et al. (2026), [*From Investigation Failures to Reliable SOC Agents: Understanding and Improving LLM-Based Alert Triage*](https://arxiv.org/abs/2610.10608)
+  * Wei et al. (2025), [*CORTEX: Collaborative LLM Agents for High-Stakes Alert Triage*](https://arxiv.org/abs/2510.00311)
 * **Automation Bias, Complementary Trust & Cognitive Biases:**
-  * Rosbach et al. (2024), [*Automation Bias in AI-Assisted Medical Decision-Making under Time Pressure*](https://arxiv.org)
-  * Horowitz & Kahn (2023), [*Bending the Automation Bias Curve: A Study of Human and AI-based Decision Making in National Security Contexts*](https://arxiv.org)
-  * [*Closing the Complementarity Gap in Human–AI Decision Making*](https://arxiv.org) (2025)
+  * Rosbach et al. (2024), [*Automation Bias in AI-Assisted Medical Decision-Making under Time Pressure in Computational Pathology*](https://arxiv.org/abs/2411.00998)
+  * Horowitz & Kahn (2023), [*Bending the Automation Bias Curve: A Study of Human and AI-based Decision Making in National Security Contexts*](https://arxiv.org/abs/2306.16507)
+  * Jain & Khurana (2025), [*Collaborative Causal Sensemaking: Closing the Complementarity Gap in Human-AI Decision Support*](https://arxiv.org/abs/2512.07801)
