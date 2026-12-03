@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from dotenv import load_dotenv
 from groq import Groq, RateLimitError, APIError, APIConnectionError
 
-# Загружаем GROQ_API_KEY из .env (если файл есть)
+# Load GROQ_API_KEY from .env (if the file exists)
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -31,7 +31,7 @@ def load_prompt_template(filename: str) -> str:
 
 
 def format_prompt(instance: dict, mode: str, blind_tpl: str, hybrid_tpl: str) -> str:
-    """Подставляет поля инстанса в шаблон промпта для выбранного режима."""
+    """Fills the instance fields into the prompt template for the selected mode."""
     tel = instance["telemetry"]
     common_kwargs = {
         "case_id": instance["case_id"],
@@ -65,21 +65,21 @@ def format_prompt(instance: dict, mode: str, blind_tpl: str, hybrid_tpl: str) ->
             ml_top_drivers=instance["ml_top_drivers"],
         )
     else:
-        raise ValueError(f"Неизвестный режим: {mode}")
+        raise ValueError(f"Unknown mode: {mode}")
 
 
 def parse_llm_json(raw_text: str) -> dict:
-    """Надёжно извлекает JSON из ответа LLM, даже если модель добавила markdown-обёртку."""
+    """Robustly extracts JSON from the LLM response, even if the model added a markdown wrapper."""
     cleaned = raw_text.strip()
-    # Убираем ```json ... ``` если есть
+    # Strip ```json ... ``` if present
     match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
     if not match:
-        raise ValueError("JSON-объект не найден в ответе модели")
+        raise ValueError("No JSON object found in the model response")
     data = json.loads(match.group(0))
 
     decision = str(data.get("decision", "")).strip().upper()
     if decision not in {"ESCALATE", "DISMISS"}:
-        raise ValueError(f"Некорректное поле decision: {decision}")
+        raise ValueError(f"Invalid decision field: {decision}")
 
     confidence = float(data.get("confidence", -1.0))
     primary_evidence = str(data.get("primary_evidence", "UNKNOWN")).strip().upper()
@@ -94,7 +94,7 @@ def parse_llm_json(raw_text: str) -> dict:
 
 
 def load_completed_ids(out_path: Path) -> set[str]:
-    """Читает уже выполненные eval_id из выходного файла для продолжения с места остановки."""
+    """Reads already completed eval_ids from the output file to resume where it stopped."""
     completed = set()
     if not out_path.exists():
         return completed
@@ -106,16 +106,16 @@ def load_completed_ids(out_path: Path) -> set[str]:
                 continue
             try:
                 rec = json.loads(line)
-                # Пропускаем записи с фатальной ошибкой парсинга, чтобы перепрогнать их при перезапуске
+                # Skip records with a fatal parsing error so they are rerun on restart
                 if rec.get("status") == "OK" and "eval_id" in rec:
                     completed.add(rec["eval_id"])
             except json.JSONDecodeError:
-                print(f"[Предупреждение] Битая строка #{line_num} в {out_path}, будет пропущена.")
+                print(f"[Warning] Corrupted line #{line_num} in {out_path}, it will be skipped.")
     return completed
 
 
 def call_groq_with_retry(client: Groq, prompt: str, max_retries: int = 6) -> tuple[str, dict]:
-    """Вызывает Groq API с экспоненциальной задержкой при RateLimit или сетевых сбоях."""
+    """Calls the Groq API with exponential backoff on RateLimit or network errors."""
     backoff = 2.0
     for attempt in range(1, max_retries + 1):
         try:
@@ -143,25 +143,25 @@ def call_groq_with_retry(client: Groq, prompt: str, max_retries: int = 6) -> tup
 
         except RateLimitError as e:
             wait_s = min(backoff * (2 ** (attempt - 1)), 60.0)
-            print(f"\n[RateLimit] Попытка {attempt}/{max_retries}. Ждём {wait_s:.1f}с... ({e})")
+            print(f"\n[RateLimit] Attempt {attempt}/{max_retries}. Waiting {wait_s:.1f}s... ({e})")
             time.sleep(wait_s)
         except (APIConnectionError, APIError) as e:
             wait_s = min(backoff * attempt, 30.0)
-            print(f"\n[API Error] Попытка {attempt}/{max_retries}. Ждём {wait_s:.1f}с... ({e})")
+            print(f"\n[API Error] Attempt {attempt}/{max_retries}. Waiting {wait_s:.1f}s... ({e})")
             time.sleep(wait_s)
 
-    raise RuntimeError(f"Не удалось получить ответ от Groq после {max_retries} попыток.")
+    raise RuntimeError(f"Failed to get a response from Groq after {max_retries} attempts.")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Запуск оценки LLM через Groq с автосохранением.")
-    parser.add_argument("--limit", type=int, default=None, help="Ограничить число новых запросов (для теста).")
-    parser.add_argument("--sleep", type=float, default=0.35, help="Пауза между запросами в секундах (защита от RPM).")
+    parser = argparse.ArgumentParser(description="Run LLM evaluation via Groq with autosave.")
+    parser.add_argument("--limit", type=int, default=None, help="Limit the number of new requests (for testing).")
+    parser.add_argument("--sleep", type=float, default=0.35, help="Pause between requests in seconds (RPM protection).")
     args = parser.parse_args()
 
     api_key = os.environ.get("GROQ_API_KEY")
     if not api_key:
-        print("ОШИБКА: Не задана переменная окружения GROQ_API_KEY.", file=sys.stderr)
+        print("ERROR: GROQ_API_KEY environment variable is not set.", file=sys.stderr)
         sys.exit(1)
 
     client = Groq(api_key=api_key)
@@ -171,7 +171,7 @@ def main():
     with open(SYNTH_PATH, "r", encoding="utf-8") as f:
         instances = [json.loads(line) for line in f if line.strip()]
 
-    # Формируем полный план из 1600 задач (сначала BLIND, затем HYBRID для каждого инстанса)
+    # Build the full plan of 1600 tasks (BLIND first, then HYBRID for each instance)
     tasks = []
     for inst in instances:
         for mode in ["BLIND", "HYBRID"]:
@@ -181,19 +181,19 @@ def main():
     completed_ids = load_completed_ids(OUT_PATH)
     pending_tasks = [t for t in tasks if t[0] not in completed_ids]
 
-    print(f"Всего задач по протоколу: {len(tasks)}")
-    print(f"Уже выполнено (найдено в кэше): {len(completed_ids)}")
-    print(f"Осталось выполнить: {len(pending_tasks)}")
+    print(f"Total tasks per protocol: {len(tasks)}")
+    print(f"Already completed (found in cache): {len(completed_ids)}")
+    print(f"Remaining: {len(pending_tasks)}")
 
     if args.limit is not None:
         pending_tasks = pending_tasks[: args.limit]
-        print(f"Режим --limit: будет выполнено {len(pending_tasks)} запросов.")
+        print(f"--limit mode: {len(pending_tasks)} requests will be run.")
 
     if not pending_tasks:
-        print("Все задачи уже выполнены! Переходите к анализу (04_analyze.py).")
+        print("All tasks are already completed! Proceed to analysis (04_analyze.py).")
         return
 
-    # Открываем файл в режиме дозаписи (append) и сбрасываем буфер после каждого ответа
+    # Open the file in append mode and flush the buffer after each response
     with open(OUT_PATH, "a", encoding="utf-8") as out_f:
         for idx, (eval_id, mode, inst) in enumerate(pending_tasks, start=1):
             prompt = format_prompt(inst, mode, blind_tpl, hybrid_tpl)
@@ -208,7 +208,7 @@ def main():
                     status = "OK"
                     error_msg = None
                 except Exception as parse_err:
-                    # Если JSON кривой, делаем одну повторную попытку с тем же запросом
+                    # If the JSON is malformed, retry once with the same request
                     raw_text, usage = call_groq_with_retry(client, prompt)
                     parsed = parse_llm_json(raw_text)
                     status = "OK"
@@ -255,7 +255,7 @@ def main():
             )
             time.sleep(args.sleep)
 
-    print(f"\nПрогон завершён! Результаты сохранены в {OUT_PATH}")
+    print(f"\nRun complete! Results saved to {OUT_PATH}")
 
 
 if __name__ == "__main__":

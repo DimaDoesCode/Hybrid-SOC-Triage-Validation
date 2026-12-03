@@ -7,11 +7,11 @@ from catboost import CatBoostClassifier, Pool
 from sklearn.metrics import roc_auc_score, average_precision_score, brier_score_loss
 from sklearn.model_selection import train_test_split
 
-# Фиксируем seed для полной воспроизводимости
+# Fix the seed for full reproducibility
 RANDOM_SEED = 42
 np.random.seed(RANDOM_SEED)
 
-# Пути проекта
+# Project paths
 BASE_DIR = Path(__file__).resolve().parent.parent
 RAW_DIR = BASE_DIR / "data" / "raw"
 PROCESSED_DIR = BASE_DIR / "data" / "processed"
@@ -23,18 +23,18 @@ for d in [RAW_DIR, PROCESSED_DIR, MODEL_DIR]:
 
 def load_unsw_nb15() -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Загружает UNSW-NB15 из локальной папки data/raw/ 
-    или скачивает зеркало с Hugging Face, разбивая на train/test (70/30).
+    Loads UNSW-NB15 from the local data/raw/ folder
+    or downloads a mirror from Hugging Face, splitting it into train/test (70/30).
     """
     train_path = RAW_DIR / "UNSW_NB15_training-set.csv"
     test_path = RAW_DIR / "UNSW_NB15_testing-set.csv"
 
     if train_path.exists() and test_path.exists():
-        print("Загрузка UNSW-NB15 из локальных CSV...")
+        print("Loading UNSW-NB15 from local CSV files...")
         train_df = pd.read_csv(train_path)
         test_df = pd.read_csv(test_path)
     else:
-        print("Скачиваем UNSW-NB15 через Hugging Face datasets...")
+        print("Downloading UNSW-NB15 via Hugging Face datasets...")
         from datasets import load_dataset
         ds = load_dataset("Mouwiya/UNSW-NB15")
         
@@ -60,8 +60,8 @@ def load_unsw_nb15() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 def prepare_features(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Series, list[str]]:
     """
-    Отделяет фичи от таргета и метаданных.
-    Убирает 'id' (утечка порядка строк) и 'attack_cat' (утечка таргета).
+    Separates features from the target and metadata.
+    Drops 'id' (row-order leakage) and 'attack_cat' (target leakage).
     """
     drop_cols = [c for c in ["id", "label", "attack_cat", "srcip", "dstip", "stime", "ltime"] if c in df.columns]
     X = df.drop(columns=drop_cols).copy()
@@ -74,7 +74,7 @@ def prepare_features(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Seri
     for col in cat_features:
         X[col] = X[col].fillna("unknown").astype(str)
 
-    # Заполняем возможные пропуски в числовых колонках
+    # Fill possible missing values in numeric columns
     num_cols = [c for c in X.columns if c not in cat_features]
     X[num_cols] = X[num_cols].fillna(0)
 
@@ -83,10 +83,10 @@ def prepare_features(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.Seri
 
 def get_top_feature_drivers(model: CatBoostClassifier, pool: Pool, feature_names: list[str], top_k: int = 3) -> list[str]:
     """
-    Возвращает топ-K признаков, сильнее всего толкнувших предсказание вверх или вниз (SHAP values).
+    Returns the top-K features that pushed the prediction up or down the most (SHAP values).
     """
     shap_values = model.get_feature_importance(pool, type="ShapValues")
-    # Последний столбец в ShapValues — это base value (expected value), отбрасываем его
+    # The last column in ShapValues is the base value (expected value); drop it
     shap_matrix = shap_values[:, :-1]
     
     drivers_list = []
@@ -113,7 +113,7 @@ def sample_stratified_benchmark(
     low_thresh: float = 0.20,
 ) -> pd.DataFrame:
     """
-    Формирует сбалансированный бенчмарк из 4 квадрантов ошибок/попаданий ML:
+    Builds a balanced benchmark from the 4 quadrants of ML errors/hits:
     TP, TN, FP, FN.
     """
     eval_df = X_test.copy()
@@ -130,13 +130,13 @@ def sample_stratified_benchmark(
     }
 
     sampled_parts = []
-    print("\n--- Доступно кейсов в тестовой выборке по квадрантам ---")
+    print("\n--- Cases available in the test set per quadrant ---")
     for name, subset in buckets.items():
-        print(f"{name}: {len(subset)} кейсов")
+        print(f"{name}: {len(subset)} cases")
         if len(subset) < n_per_bucket:
             raise ValueError(
-                f"В квадранте {name} найдено только {len(subset)} кейсов (нужно {n_per_bucket}). "
-                f"Попробуйте смягчить пороги high_thresh/low_thresh."
+                f"Only {len(subset)} cases found in quadrant {name} ({n_per_bucket} required). "
+                f"Try relaxing the high_thresh/low_thresh thresholds."
             )
         sampled = subset.sample(n=n_per_bucket, random_state=RANDOM_SEED).copy()
         sampled["ml_bucket"] = name
@@ -145,7 +145,7 @@ def sample_stratified_benchmark(
     benchmark_df = pd.concat(sampled_parts, axis=0).reset_index(drop=True)
     benchmark_df.insert(0, "case_id", [f"SOC_{i:04d}" for i in range(len(benchmark_df))])
 
-    # Считаем SHAP-объяснения только для отобранных 200 кейсов (это займёт доли секунды)
+    # Compute SHAP explanations only for the 200 selected cases (takes a fraction of a second)
     feat_cols = list(X_test.columns)
     bench_pool = Pool(benchmark_df[feat_cols], cat_features=cat_features)
     benchmark_df["ml_top_drivers"] = get_top_feature_drivers(model, bench_pool, feat_cols, top_k=3)
@@ -158,16 +158,16 @@ def main():
     X_train, y_train, _, cat_features = prepare_features(train_df)
     X_test, y_test, attack_cat_test, _ = prepare_features(test_df)
 
-    # Примечание: в UNSW-NB15 официальные файлы training-set (175k) и testing-set (82k)
-    # названы немного контринтуитивно — 175k обычно используют для обучения, 82k для теста.
-    # Если train_df меньше test_df, можно поменять их местами, но оставим как в сплите.
+    # Note: in UNSW-NB15 the official training-set (175k) and testing-set (82k) files
+    # are named somewhat counterintuitively: 175k is usually used for training, 82k for testing.
+    # If train_df is smaller than test_df, they could be swapped, but we keep the split as is.
     print(f"Train shape: {X_train.shape}, Test shape: {X_test.shape}")
     print(f"Categorical features: {cat_features}")
 
     train_pool = Pool(X_train, y_train, cat_features=cat_features)
     test_pool = Pool(X_test, y_test, cat_features=cat_features)
 
-    # Обучаем умеренно регуляризованный CatBoost, чтобы получить реалистичную калибровку
+    # Train a moderately regularized CatBoost to get realistic calibration
     model = CatBoostClassifier(
         iterations=600,
         learning_rate=0.05,
@@ -179,7 +179,7 @@ def main():
     )
     model.fit(train_pool, eval_set=test_pool, use_best_model=True)
 
-    # Оценка Stage 1
+    # Stage 1 evaluation
     test_probs = model.predict_proba(test_pool)[:, 1]
     metrics = {
         "roc_auc": round(float(roc_auc_score(y_test, test_probs)), 4),
@@ -195,7 +195,7 @@ def main():
     with open(MODEL_DIR / "stage1_metrics.json", "w") as f:
         json.dump(metrics, f, indent=2)
 
-    # Отбор 200 стратифицированных кейсов
+    # Select 200 stratified cases
     benchmark_df = sample_stratified_benchmark(
         test_df=test_df,
         X_test=X_test,
@@ -213,7 +213,7 @@ def main():
     out_parquet = PROCESSED_DIR / "benchmark_200.parquet"
     benchmark_df.to_csv(out_csv, index=False)
     benchmark_df.to_parquet(out_parquet, index=False)
-    print(f"\nГотово! Стратифицированный бенчмарк (200 кейсов) сохранён в:\n  {out_csv}")
+    print(f"\nDone! Stratified benchmark (200 cases) saved to:\n  {out_csv}")
 
 
 if __name__ == "__main__":
